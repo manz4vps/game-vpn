@@ -12,7 +12,7 @@ class Socks5Server {
     private val pool = Executors.newCachedThreadPool()
 
     fun start() {
-        val s = ServerSocket(PORT, 128).also { ss = it }
+        val s = ServerSocket().also { it.reuseAddress = true; it.bind(InetSocketAddress(PORT), 128); ss = it }
         pool.execute {
             while (!s.isClosed) {
                 val c = try { s.accept() } catch (_: Exception) { break }

@@ -11,9 +11,16 @@ class ServerService : Service() {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(1, notif())
-        if (server == null) server = Socks5Server().also { it.start() }
-        return START_STICKY
+        try { startForeground(1, notif()) } catch (e: Throwable) { Status.set(this, "Notif error: $e") }
+        if (server == null) {
+            val s = Socks5Server()
+            server = s
+            Thread {
+                try { s.start(); Status.set(this, "Server jalan, port ${Socks5Server.PORT}") }
+                catch (e: Throwable) { Status.set(this, "Server error: $e") }
+            }.start()
+        }
+        return START_NOT_STICKY
     }
 
     private fun notif(): Notification {
@@ -26,5 +33,9 @@ class ServerService : Service() {
             .apply { if (Build.VERSION.SDK_INT >= 26) setChannelId(id) }.build()
     }
 
-    override fun onDestroy() { server?.stop(); server = null; super.onDestroy() }
+    override fun onDestroy() {
+        try { server?.stop() } catch (_: Throwable) {}
+        server = null
+        super.onDestroy()
+    }
 }

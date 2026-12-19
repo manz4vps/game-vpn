@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <application android:label="LocalVPN" android:extractNativeLibs="true" android:usesCleartextTraffic="true">
+    <application android:name=".App" android:icon="@mipmap/ic_launcher" android:label="LocalVPN" android:extractNativeLibs="true" android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -11,7 +11,7 @@
             </intent-filter>
         </activity>
         <service android:name=".ServerService" android:exported="false"/>
-        <service android:name=".ClientVpnService" android:exported="false"
+        <service android:name=".ClientVpnService" android:exported="false" android:process=":vpn"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
         </service>
