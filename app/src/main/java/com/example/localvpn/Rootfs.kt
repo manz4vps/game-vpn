@@ -20,7 +20,16 @@ object Rootfs {
         dir.deleteRecursively(); dir.mkdirs()
 
         var count = 0
-        TarArchiveInputStream(GzipCompressorInputStream(BufferedInputStream(ctx.assets.open("rootfs-$abi.tar.gz")))).use { tar ->
+        val assetName = "rootfs-$abi.bin"
+        val input = try { ctx.assets.open(assetName) } catch (e: Throwable) {
+            val inApk = try {
+                java.util.zip.ZipFile(ctx.packageCodePath).use { z ->
+                    z.entries().asSequence().map { it.name }.filter { it.startsWith("assets/") }.joinToString()
+                }
+            } catch (t: Throwable) { "?" }
+            throw java.io.IOException("asset $assetName tidak ada. Isi assets di APK: $inApk")
+        }
+        TarArchiveInputStream(GzipCompressorInputStream(BufferedInputStream(input))).use { tar ->
             var e = tar.nextTarEntry
             while (e != null) {
                 val name = e.name.removePrefix("./").trimEnd('/')

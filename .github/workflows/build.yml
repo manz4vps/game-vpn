@@ -43,6 +43,12 @@ jobs:
       - name: Build APK
         run: gradle assembleDebug --no-daemon
 
+      - name: Cek isi APK
+        run: |
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "assets/|lib/" || true
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q "assets/rootfs-arm64-v8a.bin"
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libproot.so"
+
       - uses: actions/upload-artifact@v4
         with:
           name: LocalVPN-apk

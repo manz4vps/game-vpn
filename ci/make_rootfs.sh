@@ -20,8 +20,8 @@ make_rootfs() {
   sudo rm -rf "$dir"/var/cache/apk/*
   echo "nameserver 8.8.8.8" | sudo tee "$dir/etc/resolv.conf" >/dev/null
   test -x "$dir/usr/sbin/dropbear"
-  sudo tar -C "$dir" -czf "$ASSETS/rootfs-$abi.tar.gz" .
-  sudo chown "$(id -u):$(id -g)" "$ASSETS/rootfs-$abi.tar.gz"
+  sudo tar -C "$dir" -czf "$ASSETS/rootfs-$abi.bin" .
+  sudo chown "$(id -u):$(id -g)" "$ASSETS/rootfs-$abi.bin"
   ls -lh "$ASSETS"
 }
 
