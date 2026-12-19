@@ -1,13 +1,12 @@
-# LocalVPN
-1 APK: mode Server (SOCKS5 port 1080) atau Client (VpnService -> IP hp server).
-
-## Cara build di GitHub
-1. Buat repo baru, upload semua isi folder ini (termasuk folder .github).
-2. Tab Actions -> "Build APK" -> tunggu hijau (atau Run workflow manual).
-3. Buka run-nya -> Artifacts -> LocalVPN-apk -> download, extract, install app-debug.apk.
+# LocalVPN (semua di dalam 1 APK)
+- Server (hp 1): proot + Alpine + Dropbear SSH (port 25542) + udpgw (127.0.0.1:7300). Semua dibundel di APK oleh GitHub Actions.
+- Client (hp 2): login SSH ke hp 1, VpnService + hev-socks5-tunnel, TCP & UDP lewat tunnel.
+- Notif di hp 2: ping + kecepatan download/upload.
 
 ## Pakai
-- Hp 1: pilih Server -> Start. Catat IP yang tampil.
-- Hp 2: pilih Client -> isi IP hp 1 -> Start -> izinkan VPN.
-Port tetap 1080. Tanpa enkripsi/auth, cuma buat WiFi lokal sendiri.
-Matikan battery optimization untuk app ini di hp 1.
+1. Hp 1: pilih Server, isi password (bebas, jadi password root SSH), Start. Tunggu log "SSH SIAP".
+   Start pertama agak lama (ekstrak rootfs sekali).
+2. Hp 2: pilih Client, isi IP hp 1 + password yang sama, Start, izinkan VPN.
+
+## Build
+Push ke GitHub -> Actions -> Build APK (pertama sekitar 5-10 menit) -> Artifacts -> LocalVPN-apk.

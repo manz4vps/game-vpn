@@ -5,53 +5,99 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import com.jcraft.jsch.JSch
+import com.jcraft.jsch.Session
 import hev.htproxy.TProxyService
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 
-/** Jalan di proses terpisah (:vpn). Setelah stop, proses dimatikan biar hev bersih (restart aman). */
+/** Jalan di proses terpisah (:vpn). Mode "ssh": SSH ke proot Dropbear (port 25542). Mode "direct": SOCKS5 langsung. */
 class ClientVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private var started = false
     @Volatile private var running = false
+    private var session: Session? = null
+    private var local: SshSocks? = null
+    private var pingPort = Socks5Server.PORT
+    private var sshMode = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "STOP") { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == "STOP") { Status.log(this, "[client] STOP"); stopSelf(); return START_NOT_STICKY }
+        Status.log(this, "[client] service mulai")
         val ip = intent?.getStringExtra("ip")?.trim().orEmpty()
-        if (ip.isEmpty()) { Status.set(this, "IP kosong"); stopSelf(); return START_NOT_STICKY }
-        try {
-            teardown()
-            val t = Builder()
-                .setSession("LocalVPN")
-                .setMtu(1500)
-                .addAddress("198.18.0.1", 32)
-                .addRoute("0.0.0.0", 0)
-                .addDnsServer("8.8.8.8")
-                .addDisallowedApplication(packageName)
-                .establish()
-            if (t == null) { Status.set(this, "VPN gagal dibuat / izin ditolak"); stopSelf(); return START_NOT_STICKY }
-            tun = t
-
-            val cfg = File(cacheDir, "tproxy.yml")
-            cfg.writeText(
-                "tunnel:\n  mtu: 1500\n  ipv4: 198.18.0.1\n" +
-                "socks5:\n  port: ${Socks5Server.PORT}\n  address: $ip\n  udp: 'udp'\n" +
-                "misc:\n  log-level: warn\n"
-            )
-            TProxyService.TProxyStartService(cfg.absolutePath, t.fd)
-            started = true
-            try { startForeground(NOTIF_ID, buildNotif(ip, "menghubungkan...")) } catch (_: Throwable) {}
-            startMonitor(ip)
-            Status.set(this, "Client connect ke $ip:${Socks5Server.PORT}")
-        } catch (e: Throwable) {
-            Status.set(this, "Client error: $e")
-            teardown(); stopSelf()
-        }
+        val mode = intent?.getStringExtra("mode") ?: "direct"
+        val pass = intent?.getStringExtra("pass").orEmpty()
+        if (ip.isEmpty()) { Status.log(this, "IP kosong"); stopSelf(); return START_NOT_STICKY }
+        Thread {
+            try { connect(ip, mode, pass) }
+            catch (e: Throwable) { Status.log(this, "[client] ERROR: $e"); teardown(); stopSelf() }
+        }.start()
         return START_NOT_STICKY
     }
 
-    /** Tiap 1 detik: hitung kecepatan dari stats hev; tiap 3 detik: ping TCP ke hp server. */
+    private fun connect(ip: String, mode: String, pass: String) {
+        teardown()
+        var socksHost = ip
+        var socksPort = Socks5Server.PORT
+        sshMode = mode == "ssh"
+
+        if (sshMode) {
+            Status.log(this, "[ssh] konek ke $ip:$SSH_PORT ...")
+            val s = JSch().getSession("root", ip, SSH_PORT)
+            s.setPassword(pass)
+            s.setConfig("StrictHostKeyChecking", "no")
+            s.setConfig("PreferredAuthentications", "password")
+            s.setConfig("server_host_key", "ssh-rsa,rsa-sha2-256,rsa-sha2-512,ecdsa-sha2-nistp256,ssh-ed25519")
+            s.setServerAliveInterval(15000)
+            s.connect(15000)
+            session = s
+            Status.log(this, "[ssh] login OK")
+
+            var gw: UdpGw? = null
+            try {
+                gw = UdpGw(s) { m -> Status.log(this, m) }
+                gw.open()
+                Status.log(this, "[udpgw] OK (127.0.0.1:7300 di server)")
+            } catch (e: Throwable) {
+                Status.log(this, "[udpgw] GAGAL: $e  -> UDP/DNS mati. Cek badvpn-udpgw jalan di server")
+                gw = null
+            }
+            val l = SshSocks(s, gw, LOCAL_PORT)
+            l.start(); local = l
+            socksHost = "127.0.0.1"; socksPort = LOCAL_PORT; pingPort = SSH_PORT
+            Status.log(this, "[ssh] SOCKS lokal siap 127.0.0.1:$LOCAL_PORT")
+        } else pingPort = Socks5Server.PORT
+
+        Status.log(this, "[client] bikin TUN ...")
+        val t = Builder()
+            .setSession("LocalVPN")
+            .setMtu(1500)
+            .addAddress("198.18.0.1", 32)
+            .addRoute("0.0.0.0", 0)
+            .addDnsServer("8.8.8.8")
+            .addDisallowedApplication(packageName)
+            .establish()
+        if (t == null) { Status.log(this, "VPN gagal dibuat / izin ditolak"); teardown(); stopSelf(); return }
+        tun = t
+        Status.log(this, "[client] TUN ok")
+
+        val cfg = File(cacheDir, "tproxy.yml")
+        cfg.writeText(
+            "misc:\n  task-stack-size: 81920\n  log-level: warn\n" +
+            "tunnel:\n  mtu: 1500\n  ipv4: 198.18.0.1\n" +
+            "socks5:\n  port: $socksPort\n  address: $socksHost\n  udp: 'udp'\n"
+        )
+        Status.log(this, "[client] panggil hev native (kalau crash di sini = masalah library) ...")
+        TProxyService.TProxyStartService(cfg.absolutePath, t.fd)
+        started = true
+        Status.log(this, "[client] hev start OK")
+        try { startForeground(NOTIF_ID, buildNotif(ip, "menghubungkan...")) } catch (_: Throwable) {}
+        startMonitor(ip)
+        Status.log(this, "[client] CONNECT ke $ip (${if (sshMode) "SSH" else "SOCKS"})")
+    }
+
+    /** Tiap 1 detik: kecepatan dari stats hev; tiap 3 detik: ping TCP ke hp server. */
     private fun startMonitor(ip: String) {
         running = true
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -60,6 +106,9 @@ class ClientVpnService : VpnService() {
             var ping = -1L; var tick = 0
             while (running) {
                 try {
+                    if (sshMode && session?.isConnected != true) {
+                        Status.log(this, "[ssh] koneksi SSH putus"); stopSelf(); break
+                    }
                     var up = 0L; var down = 0L
                     try {
                         val s = TProxyService.TProxyGetStats()
@@ -67,12 +116,11 @@ class ClientVpnService : VpnService() {
                         val dt = (System.nanoTime() - lastT) / 1_000_000L
                         if (lastTx >= 0 && dt > 0) { up = (tx - lastTx) * 1000 / dt; down = (rx - lastRx) * 1000 / dt }
                         lastTx = tx; lastRx = rx; lastT = System.nanoTime()
-                    } catch (_: Throwable) {}
+                    } catch (e: Throwable) { if (tick == 0) Status.log(this@ClientVpnService, "[client] stats error: $e") }
                     if (tick % 3 == 0) ping = pingMs(ip)
                     tick++
                     val p = if (ping >= 0) "$ping ms" else "timeout"
-                    val text = "Ping $p  •  ↓ ${fmt(down)}  ↑ ${fmt(up)}"
-                    nm.notify(NOTIF_ID, buildNotif(ip, text))
+                    nm.notify(NOTIF_ID, buildNotif(ip, "Ping $p  •  ↓ ${fmt(down)}  ↑ ${fmt(up)}"))
                     Thread.sleep(1000)
                 } catch (_: InterruptedException) { break } catch (_: Throwable) {}
             }
@@ -81,7 +129,7 @@ class ClientVpnService : VpnService() {
 
     private fun pingMs(ip: String): Long = try {
         val t0 = System.nanoTime()
-        Socket().use { it.connect(InetSocketAddress(ip, Socks5Server.PORT), 1000) }
+        Socket().use { it.connect(InetSocketAddress(ip, pingPort), 1000) }
         (System.nanoTime() - t0) / 1_000_000L
     } catch (_: Throwable) { -1L }
 
@@ -107,7 +155,7 @@ class ClientVpnService : VpnService() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPi)
-            .addAction(Notification.Action.Builder(null, "Putuskan", stopPi).build())
+            .addAction(R.drawable.ic_stat_vpn, "Putuskan", stopPi)
             .build()
     }
 
@@ -116,17 +164,25 @@ class ClientVpnService : VpnService() {
         if (started) { try { TProxyService.TProxyStopService() } catch (_: Throwable) {}; started = false }
         try { tun?.close() } catch (_: Throwable) {}
         tun = null
+        try { local?.stop() } catch (_: Throwable) {}
+        local = null
+        try { session?.disconnect() } catch (_: Throwable) {}
+        session = null
     }
 
     override fun onRevoke() { stopSelf() }
 
     override fun onDestroy() {
-        val wasStarted = started
+        val had = started || session != null
         teardown()
         try { stopForeground(true) } catch (_: Throwable) {}
         super.onDestroy()
-        if (wasStarted) android.os.Process.killProcess(android.os.Process.myPid())
+        if (had) android.os.Process.killProcess(android.os.Process.myPid())
     }
 
-    companion object { const val NOTIF_ID = 2 }
+    companion object {
+        const val NOTIF_ID = 2
+        const val SSH_PORT = 25542
+        const val LOCAL_PORT = 10808
+    }
 }

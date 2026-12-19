@@ -2,11 +2,12 @@ package com.example.localvpn
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import android.util.Log
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/** Simpan crash ke file supaya bisa ditampilkan di layar pas app dibuka lagi. */
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
@@ -18,9 +19,16 @@ class App : Application() {
     }
 }
 
+/** Log sederhana lewat file, aman lintas proses (main & :vpn) dan tetap ada walau proses crash. */
 object Status {
-    const val ACTION = "com.example.localvpn.STATUS"
-    fun set(c: Context, t: String) {
-        c.sendBroadcast(Intent(ACTION).setPackage(c.packageName).putExtra("t", t))
+    private fun f(c: Context) = File(c.filesDir, "status.log")
+    fun set(c: Context, t: String) = log(c, t)
+    @Synchronized fun log(c: Context, t: String) {
+        try {
+            val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+            f(c).appendText("$ts $t\n")
+        } catch (_: Throwable) {}
     }
+    fun read(c: Context): String = try { f(c).readLines().takeLast(14).joinToString("\n") } catch (_: Throwable) { "" }
+    fun clear(c: Context) { try { f(c).delete() } catch (_: Throwable) {} }
 }
