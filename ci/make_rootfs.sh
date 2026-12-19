@@ -13,7 +13,7 @@ make_rootfs() {
   name=$(curl -fsSL "$base/latest-releases.yaml" | grep -m1 -oE "alpine-minirootfs-[0-9.]+-${arch}\.tar\.gz")
   curl -fsSL "$base/$name" -o "/tmp/$name"
   sudo tar -xzf "/tmp/$name" -C "$dir"
-  sudo cp "/usr/bin/$qemu" "$dir/usr/bin/"
+  sudo cp "/usr/bin/$qemu" "$dir/usr/bin/" || true
   sudo cp /etc/resolv.conf "$dir/etc/resolv.conf"
   sudo chroot "$dir" /sbin/apk add --no-cache dropbear
   sudo rm -f "$dir/usr/bin/$qemu"
