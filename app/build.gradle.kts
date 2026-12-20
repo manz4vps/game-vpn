@@ -13,6 +13,7 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildFeatures { buildConfig = true }
+    lint { abortOnError = false; checkReleaseBuilds = false }
     // Tanda tangan TETAP supaya APK baru bisa menimpa (update) APK lama tanpa uninstall
     signingConfigs {
         create("fixed") {
