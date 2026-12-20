@@ -44,6 +44,42 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Android 11+: tanya sistem kenapa proses :vpn terakhir mati (CRASH_NATIVE, SIGNALED, dll) + string dari tombstone. */
+    private fun diagExitReasons() {
+        if (Build.VERSION.SDK_INT < 30) return
+        Thread {
+            try {
+                val prefs = getSharedPreferences("p", MODE_PRIVATE)
+                val seen = prefs.getLong("exitSeen", 0L)
+                val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+                val list = am.getHistoricalProcessExitReasons(packageName, 0, 8)
+                    .filter { it.processName.endsWith(":vpn") && it.timestamp > seen }
+                if (list.isEmpty()) return@Thread
+                prefs.edit().putLong("exitSeen", list.maxOf { it.timestamp }).apply()
+                val names = mapOf(1 to "EXIT_SELF", 2 to "SIGNALED", 3 to "LOW_MEMORY", 4 to "CRASH", 5 to "CRASH_NATIVE",
+                    6 to "ANR", 7 to "INIT_FAILURE", 8 to "PERMISSION_CHANGE", 9 to "EXCESSIVE_RESOURCE",
+                    10 to "USER_REQUESTED", 11 to "USER_STOPPED", 12 to "DEPENDENCY_DIED", 13 to "OTHER")
+                for (info in list.take(2)) {
+                    var extra = ""
+                    if (info.reason == 5) {
+                        try {
+                            val bytes = info.traceInputStream?.use { it.readBytes() }
+                            if (bytes != null) {
+                                val hits = Regex("[\\x20-\\x7e]{6,}").findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value }
+                                    .filter { it.contains(".so") || it.contains("hev", true) || it.contains("SIG") ||
+                                        it.contains("abort", true) || it.contains("JNI") }
+                                    .distinct().take(12).toList()
+                                if (hits.isNotEmpty()) extra = "\n" + hits.joinToString("\n") { it.take(150) }
+                            }
+                        } catch (_: Throwable) {}
+                    }
+                    Status.log(this, "[diag] proses :vpn mati: ${names[info.reason] ?: info.reason} status=${info.status} " +
+                        "desc=${info.description}$extra")
+                }
+            } catch (e: Throwable) { Status.log(this, "[diag] exit-info gagal: $e") }
+        }.start()
+    }
+
     /** Kalau proses :vpn mati mendadak pas hev jalan (crash native), ambil baris penting dari logcat. */
     private fun diagNativeCrash() {
         val marker = File(filesDir, "hev.marker")
@@ -94,6 +130,7 @@ class MainActivity : Activity() {
         if (crash.exists()) { Status.log(this, "CRASH JAVA terakhir:\n" + crash.readText()); crash.delete() }
 
         diagNativeCrash()
+        diagExitReasons()
 
         val start = Button(this).apply { text = "Start" }
         val stop = Button(this).apply { text = "Stop" }

@@ -90,9 +90,10 @@ class ClientVpnService : VpnService() {
             "tunnel:\n  mtu: 1500\n  ipv4: 198.18.0.1\n" +
             "socks5:\n  port: $socksPort\n  address: $socksHost\n  udp: 'udp'\n"
         )
+        File(filesDir, "hev.marker").writeText(System.currentTimeMillis().toString())
+        Status.log(this, "[hev] load library ... (kalau berhenti di sini = crash saat load)")
         try { System.loadLibrary("hev-socks5-tunnel"); Status.log(this, "[hev] library ke-load OK") }
         catch (e: Throwable) { Status.log(this, "[hev] load library GAGAL: $e"); throw e }
-        File(filesDir, "hev.marker").writeText(System.currentTimeMillis().toString())
         Status.log(this, "[hev] panggil TProxyStartService ...")
         TProxyService.TProxyStartService(cfg.absolutePath, t.fd)
         started = true

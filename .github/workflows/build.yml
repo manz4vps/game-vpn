@@ -34,6 +34,16 @@ jobs:
             cp libs/$abi/libhev-socks5-tunnel.so $GITHUB_WORKSPACE/app/src/main/jniLibs/$abi/
           done
 
+      - name: Cek JNI library hev
+        run: |
+          for abi in arm64-v8a armeabi-v7a; do
+            so=app/src/main/jniLibs/$abi/libhev-socks5-tunnel.so
+            echo "== $abi =="; ls -l $so
+            strings -a $so | grep -E "htproxy|TProxy|PKGNAME" || true
+            readelf -d $so | grep -E "NEEDED|SONAME" || true
+            strings -a $so | grep -qE "hev/htproxy/TProxyService|Java_hev_htproxy_TProxyService" || echo "PERINGATAN: nama kelas JNI di library TIDAK cocok hev.htproxy.TProxyService"
+          done
+
       - name: Ambil proot dari Termux
         run: bash ci/fetch_proot.sh
 

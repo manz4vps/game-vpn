@@ -47,6 +47,12 @@ class ServerService : Service() {
         val root = Rootfs.ensure(this) { Status.log(this, it) }
         val killed = killLeftovers()
         if (killed > 0) { Status.log(this, "[server] bersihin $killed proses sisa dari sesi sebelumnya"); Thread.sleep(800) }
+        if (portOpen(ClientVpnService.SSH_PORT)) {
+            Status.log(this, "[server] ERROR: port ${ClientVpnService.SSH_PORT} sudah dipakai proses LAIN (bukan dari app ini), " +
+                "biasanya Dropbear sisa di Termux/proot-distro. Matikan dulu: di Termux jalankan " +
+                "'pkill dropbear; pkill badvpn-udpgw' atau restart hp, lalu Start lagi.")
+            stopSelf(); return
+        }
         File(root, "root").mkdirs()
         File(root, "root/start.sh").writeText(assets.open("start.sh").bufferedReader().readText())
         File(root, "etc/resolv.conf").writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
@@ -105,7 +111,8 @@ class ServerService : Service() {
                 if (!running) return@Thread
                 try {
                     Socket().use { it.connect(InetSocketAddress("127.0.0.1", ClientVpnService.SSH_PORT), 500) }
-                    Status.log(this, "[server] SSH SIAP di port ${ClientVpnService.SSH_PORT}  (user: root)")
+                    if (alive(p)) Status.log(this, "[server] SSH SIAP di port ${ClientVpnService.SSH_PORT}  (user: root)")
+                    else Status.log(this, "[server] port ${ClientVpnService.SSH_PORT} dijawab proses lain, proot kita sudah mati")
                     return@Thread
                 } catch (_: Throwable) { Thread.sleep(1000) }
             }
@@ -137,6 +144,10 @@ class ServerService : Service() {
         }
         return n
     }
+
+    private fun portOpen(port: Int): Boolean = try {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 400) }; true
+    } catch (_: Throwable) { false }
 
     private fun alive(p: Process): Boolean =
         try { p.exitValue(); false } catch (_: IllegalThreadStateException) { true }
