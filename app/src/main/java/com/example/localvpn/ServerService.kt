@@ -52,8 +52,15 @@ class ServerService : Service() {
         File(root, "etc/resolv.conf").writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
         File(root, "etc/shells").writeText("/bin/sh\n/bin/ash\n")
 
-        val g = UdpGwServer(); g.start(); gw = g
-        Status.log(this, "[server] udpgw lokal siap 127.0.0.1:7300")
+        val g = UdpGwServer()
+        try {
+            g.start(); gw = g
+            Status.log(this, "[server] udpgw lokal siap 127.0.0.1:7300")
+        } catch (e: Throwable) {
+            try { g.stop() } catch (_: Throwable) {}
+            Status.log(this, "[server] PERINGATAN: port 7300 dipakai proses lain ($e). " +
+                "Kalau itu badvpn-udpgw lama (Termux), UDP tetap bisa jalan. Lanjut jalanin SSH.")
+        }
 
         val lib = applicationInfo.nativeLibraryDir
         if (!File("$lib/libproot.so").exists()) {

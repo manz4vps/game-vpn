@@ -19,13 +19,13 @@ class SshSocks(private val session: Session, private val gw: UdpGw?, private val
         }
         pool.execute {
             while (!s.isClosed) {
-                val c = try { s.accept() } catch (_: Exception) { break }
+                val c = try { s.accept() } catch (_: Throwable) { break }
                 pool.execute { handle(c) }
             }
         }
     }
 
-    fun stop() { try { ss?.close() } catch (_: Exception) {}; pool.shutdownNow() }
+    fun stop() { try { ss?.close() } catch (_: Throwable) {}; pool.shutdownNow() }
 
     private fun readAddr(inp: DataInputStream): String = when (inp.readUnsignedByte()) {
         1 -> ByteArray(4).also { inp.readFully(it) }.let { InetAddress.getByAddress(it).hostAddress!! }
@@ -38,7 +38,7 @@ class SshSocks(private val session: Session, private val gw: UdpGw?, private val
         try {
             val b = ByteArray(16384)
             while (true) { val n = i.read(b); if (n < 0) break; o.write(b, 0, n); o.flush() }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun handle(c: Socket) {
@@ -56,8 +56,8 @@ class SshSocks(private val session: Session, private val gw: UdpGw?, private val
                 3 -> udp(c, inp, out)
                 else -> { out.write(byteArrayOf(5, 7, 0, 1, 0, 0, 0, 0, 0, 0)); out.flush() }
             }
-        } catch (_: Exception) {
-        } finally { try { c.close() } catch (_: Exception) {} }
+        } catch (_: Throwable) {
+        } finally { try { c.close() } catch (_: Throwable) {} }
     }
 
     private fun connect(c: Socket, inp: InputStream, out: OutputStream, host: String, p: Int) {
@@ -66,15 +66,15 @@ class SshSocks(private val session: Session, private val gw: UdpGw?, private val
         val rin = ch.inputStream
         val rout = ch.outputStream
         try { ch.connect(10000) }
-        catch (_: Exception) {
+        catch (_: Throwable) {
             out.write(byteArrayOf(5, 5, 0, 1, 0, 0, 0, 0, 0, 0)); out.flush()
-            try { ch.disconnect() } catch (_: Exception) {}
+            try { ch.disconnect() } catch (_: Throwable) {}
             return
         }
         out.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0)); out.flush()
-        Thread { pipe(rin, out); try { c.close() } catch (_: Exception) {} }.start()
+        Thread { pipe(rin, out); try { c.close() } catch (_: Throwable) {} }.start()
         pipe(inp, rout)
-        try { ch.disconnect() } catch (_: Exception) {}
+        try { ch.disconnect() } catch (_: Throwable) {}
     }
 
     private fun udp(c: Socket, inp: InputStream, out: OutputStream) {
@@ -99,9 +99,9 @@ class SshSocks(private val session: Session, private val gw: UdpGw?, private val
                     val data = ByteArray(d.available()); d.readFully(data)
                     gw?.send(u, pk.address, pk.port, addr, dport, data)
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }.start()
-        try { while (inp.read() >= 0) {} } catch (_: Exception) {}
+        try { while (inp.read() >= 0) {} } catch (_: Throwable) {}
         u.close()
     }
 }

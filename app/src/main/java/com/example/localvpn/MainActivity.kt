@@ -1,7 +1,11 @@
 package com.example.localvpn
 
 import android.app.Activity
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.VpnService
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -20,6 +24,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private var isServer = false
     private var last = ""
+    private var downloadId = -1L
     private val h = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
         override fun run() {
@@ -28,6 +33,42 @@ class MainActivity : Activity() {
             h.postDelayed(this, 500)
         }
     }
+    private val dlRx = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            if (id != downloadId) return
+            try {
+                Updater.install(this@MainActivity, id)
+                Status.log(this@MainActivity, "[update] download selesai, buka installer ...")
+            } catch (e: Throwable) { Status.log(this@MainActivity, "[update] gagal: $e") }
+        }
+    }
+
+    /** Kalau proses :vpn mati mendadak pas hev jalan (crash native), ambil baris penting dari logcat. */
+    private fun diagNativeCrash() {
+        val marker = File(filesDir, "hev.marker")
+        if (!marker.exists()) return
+        val vpnAlive = File("/proc").listFiles()?.any { d ->
+            d.name.toIntOrNull() != null &&
+                try { File(d, "cmdline").readText().trim('\u0000') == "$packageName:vpn" } catch (_: Throwable) { false }
+        } ?: false
+        if (vpnAlive) return
+        marker.delete()
+        Thread {
+            try {
+                val p = ProcessBuilder("logcat", "-d", "-t", "800", "-v", "brief").redirectErrorStream(true).start()
+                val keep = Regex("Fatal signal|SIGSEGV|SIGABRT|SIGILL|SIGBUS|libhev|hev-socks|backtrace|AndroidRuntime|FATAL|abort|tombstone",
+                    RegexOption.IGNORE_CASE)
+                val lines = p.inputStream.bufferedReader().readLines().filter { keep.containsMatchIn(it) }.takeLast(10)
+                Status.log(this, "[diag] proses VPN mati mendadak. Logcat:\n" +
+                    (if (lines.isEmpty()) "(kosong)" else lines.joinToString("\n") { it.take(150) }))
+            } catch (e: Throwable) { Status.log(this, "[diag] gagal baca logcat: $e") }
+        }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun currentBuild(): Int =
+        try { packageManager.getPackageInfo(packageName, 0).versionCode } catch (_: Throwable) { 0 }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -38,7 +79,9 @@ class MainActivity : Activity() {
             addView(RadioButton(context).apply { text = "Client (hp 2)"; id = 2; isChecked = true })
             addView(RadioButton(context).apply { text = "Server (hp 1) - proot SSH"; id = 1 })
         }
-        val info = TextView(this).apply { text = "IP hp ini: ${wifiIp()}   |   SSH port ${ClientVpnService.SSH_PORT}" }
+        val info = TextView(this).apply {
+            text = "Build ${currentBuild()}  |  IP hp ini: ${wifiIp()}  |  SSH port ${ClientVpnService.SSH_PORT}"
+        }
         ipInput = EditText(this).apply { hint = "IP hp server, mis. 192.168.1.5"; setText(prefs.getString("ip", "")) }
         passInput = EditText(this).apply {
             hint = "Password root SSH"
@@ -50,8 +93,11 @@ class MainActivity : Activity() {
         val crash = File(filesDir, "crash.txt")
         if (crash.exists()) { Status.log(this, "CRASH JAVA terakhir:\n" + crash.readText()); crash.delete() }
 
+        diagNativeCrash()
+
         val start = Button(this).apply { text = "Start" }
         val stop = Button(this).apply { text = "Stop" }
+        val update = Button(this).apply { text = "Cek update" }
 
         fun refresh() { ipInput.visibility = if (isServer) View.GONE else View.VISIBLE }
         modes.setOnCheckedChangeListener { _, id -> isServer = id == 1; refresh() }
@@ -70,10 +116,27 @@ class MainActivity : Activity() {
             else stopService(Intent(this, ClientVpnService::class.java))
             Status.log(this, "Stop ditekan")
         }
-        listOf(modes, info, ipInput, passInput, start, stop, status).forEach { root.addView(it) }
+        update.setOnClickListener {
+            Status.log(this, "[update] cek versi terbaru ...")
+            Thread {
+                try {
+                    val cur = currentBuild()
+                    val info = Updater.latest()
+                    if (info.build <= cur) {
+                        Status.log(this, "[update] sudah versi terbaru (build $cur)")
+                    } else {
+                        Status.log(this, "[update] ada build ${info.build} (sekarang $cur), mengunduh ...")
+                        downloadId = Updater.download(this, info)
+                    }
+                } catch (e: Throwable) { Status.log(this, "[update] gagal: $e") }
+            }.start()
+        }
+        listOf(modes, info, ipInput, passInput, start, stop, update, status).forEach { root.addView(it) }
         setContentView(ScrollView(this).apply { addView(root) })
+        registerReceiver(dlRx, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
     }
 
+    override fun onDestroy() { try { unregisterReceiver(dlRx) } catch (_: Exception) {}; super.onDestroy() }
     override fun onResume() { super.onResume(); h.post(poll) }
     override fun onPause() { h.removeCallbacks(poll); super.onPause() }
 

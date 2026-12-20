@@ -13,7 +13,7 @@ class App : Application() {
         super.onCreate()
         val old = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            try { File(filesDir, "crash.txt").writeText(Log.getStackTraceString(e).take(1500)) } catch (_: Throwable) {}
+            try { File(filesDir, "crash.txt").writeText("thread=${t.name}\n" + Log.getStackTraceString(e).take(1500)) } catch (_: Throwable) {}
             old?.uncaughtException(t, e)
         }
     }

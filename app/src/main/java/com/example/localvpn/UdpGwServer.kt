@@ -14,20 +14,40 @@ class UdpGwServer(private val port: Int = 7300) {
     private val pool = Executors.newCachedThreadPool()
 
     fun start() {
-        val s = ServerSocket().also {
-            it.reuseAddress = true
-            it.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 64)
-            ss = it
+        synchronized(lock) { if (current !== this) { current?.stop() }; current = this }
+        var s: ServerSocket? = null
+        var last: Exception? = null
+        for (i in 1..6) {
+            val t = ServerSocket()
+            try {
+                t.reuseAddress = true
+                t.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 64)
+                s = t; break
+            } catch (e: Exception) {
+                last = e; try { t.close() } catch (_: Throwable) {}
+                try { Thread.sleep(300) } catch (_: Throwable) {}
+            }
         }
+        if (s == null) throw last ?: java.io.IOException("bind gagal")
+        ss = s
         pool.execute {
             while (!s.isClosed) {
-                val c = try { s.accept() } catch (_: Exception) { break }
+                val c = try { s.accept() } catch (_: Throwable) { break }
                 pool.execute { handle(c) }
             }
         }
     }
 
-    fun stop() { try { ss?.close() } catch (_: Exception) {}; pool.shutdownNow() }
+    fun stop() {
+        synchronized(lock) { if (current === this) current = null }
+        try { ss?.close() } catch (_: Throwable) {}
+        pool.shutdownNow()
+    }
+
+    companion object {
+        private val lock = Any()
+        @Volatile private var current: UdpGwServer? = null
+    }
 
     private fun handle(c: Socket) {
         val socks = ConcurrentHashMap<Int, DatagramSocket>()
@@ -56,10 +76,10 @@ class UdpGwServer(private val port: Int = 7300) {
                 }
                 s.send(DatagramPacket(data, data.size, InetAddress.getByAddress(addr), dport))
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         } finally {
-            socks.values.forEach { try { it.close() } catch (_: Exception) {} }
-            try { c.close() } catch (_: Exception) {}
+            socks.values.forEach { try { it.close() } catch (_: Throwable) {} }
+            try { c.close() } catch (_: Throwable) {}
         }
     }
 
@@ -81,8 +101,8 @@ class UdpGwServer(private val port: Int = 7300) {
                 System.arraycopy(p.data, p.offset, o, q + 2, p.length)
                 synchronized(wlock) { out.write(o); out.flush() }
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
         socks.remove(conid)
-        try { s.close() } catch (_: Exception) {}
+        try { s.close() } catch (_: Throwable) {}
     }
 }

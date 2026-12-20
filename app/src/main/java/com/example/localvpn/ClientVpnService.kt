@@ -38,6 +38,8 @@ class ClientVpnService : VpnService() {
 
     private fun connect(ip: String, mode: String, pass: String) {
         teardown()
+        Status.log(this, "[client] Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
+            "ABI ${Build.SUPPORTED_ABIS.joinToString()}, lib=${applicationInfo.nativeLibraryDir.substringAfterLast('/')}")
         var socksHost = ip
         var socksPort = Socks5Server.PORT
         sshMode = mode == "ssh"
@@ -88,7 +90,10 @@ class ClientVpnService : VpnService() {
             "tunnel:\n  mtu: 1500\n  ipv4: 198.18.0.1\n" +
             "socks5:\n  port: $socksPort\n  address: $socksHost\n  udp: 'udp'\n"
         )
-        Status.log(this, "[client] panggil hev native (kalau crash di sini = masalah library) ...")
+        try { System.loadLibrary("hev-socks5-tunnel"); Status.log(this, "[hev] library ke-load OK") }
+        catch (e: Throwable) { Status.log(this, "[hev] load library GAGAL: $e"); throw e }
+        File(filesDir, "hev.marker").writeText(System.currentTimeMillis().toString())
+        Status.log(this, "[hev] panggil TProxyStartService ...")
         TProxyService.TProxyStartService(cfg.absolutePath, t.fd)
         started = true
         Status.log(this, "[client] hev start OK")
@@ -161,6 +166,7 @@ class ClientVpnService : VpnService() {
 
     private fun teardown() {
         running = false
+        try { File(filesDir, "hev.marker").delete() } catch (_: Throwable) {}
         if (started) { try { TProxyService.TProxyStopService() } catch (_: Throwable) {}; started = false }
         try { tun?.close() } catch (_: Throwable) {}
         tun = null

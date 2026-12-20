@@ -3,6 +3,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -22,6 +25,7 @@ jobs:
         run: |
           mkdir -p /tmp/ndkproj/jni && cd /tmp/ndkproj/jni
           git clone --recursive --depth 1 https://github.com/heiher/hev-socks5-tunnel
+          git -C hev-socks5-tunnel log -1 --format='hev versi: %h %ad %s'
           echo 'include $(call all-subdir-makefiles)' > Android.mk
           cd ..
           $ANDROID_NDK_HOME/ndk-build APP_ABI="arm64-v8a armeabi-v7a" APP_PLATFORM=android-24
@@ -41,7 +45,7 @@ jobs:
           gradle-version: 8.5
 
       - name: Build APK
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon -Pvc=${{ github.run_number }} -Prepo=${{ github.repository }}
 
       - name: Cek isi APK
         run: |
@@ -53,3 +57,14 @@ jobs:
         with:
           name: LocalVPN-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish release (dipakai tombol Update di app)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk LocalVPN-b${{ github.run_number }}.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest LocalVPN-b${{ github.run_number }}.apk \
+            --title "Build ${{ github.run_number }}" \
+            --notes "Build otomatis #${{ github.run_number }}" \
+            --target ${{ github.sha }}

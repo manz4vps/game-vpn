@@ -15,13 +15,13 @@ class Socks5Server {
         val s = ServerSocket().also { it.reuseAddress = true; it.bind(InetSocketAddress(PORT), 128); ss = it }
         pool.execute {
             while (!s.isClosed) {
-                val c = try { s.accept() } catch (_: Exception) { break }
+                val c = try { s.accept() } catch (_: Throwable) { break }
                 pool.execute { handle(c) }
             }
         }
     }
 
-    fun stop() { try { ss?.close() } catch (_: Exception) {}; pool.shutdownNow() }
+    fun stop() { try { ss?.close() } catch (_: Throwable) {}; pool.shutdownNow() }
 
     private fun readAddr(inp: DataInputStream): String = when (inp.readUnsignedByte()) {
         1 -> ByteArray(4).also { inp.readFully(it) }.let { InetAddress.getByAddress(it).hostAddress!! }
@@ -34,7 +34,7 @@ class Socks5Server {
         try {
             val b = ByteArray(16384)
             while (true) { val n = i.read(b); if (n < 0) break; o.write(b, 0, n); o.flush() }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun handle(c: Socket) {
@@ -52,19 +52,19 @@ class Socks5Server {
                 3 -> udp(c, inp, out)
                 else -> { out.write(byteArrayOf(5, 7, 0, 1, 0, 0, 0, 0, 0, 0)); out.flush() }
             }
-        } catch (_: Exception) {
-        } finally { try { c.close() } catch (_: Exception) {} }
+        } catch (_: Throwable) {
+        } finally { try { c.close() } catch (_: Throwable) {} }
     }
 
     private fun connect(c: Socket, inp: InputStream, out: OutputStream, host: String, port: Int) {
         val r = Socket()
         try { r.connect(InetSocketAddress(host, port), 10000) }
-        catch (_: Exception) { out.write(byteArrayOf(5, 5, 0, 1, 0, 0, 0, 0, 0, 0)); out.flush(); return }
+        catch (_: Throwable) { out.write(byteArrayOf(5, 5, 0, 1, 0, 0, 0, 0, 0, 0)); out.flush(); return }
         out.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0)); out.flush()
-        val t = Thread { pipe(r.getInputStream(), out); try { c.close() } catch (_: Exception) {} }
+        val t = Thread { pipe(r.getInputStream(), out); try { c.close() } catch (_: Throwable) {} }
         t.start()
         pipe(inp, r.getOutputStream())
-        try { r.close() } catch (_: Exception) {}
+        try { r.close() } catch (_: Throwable) {}
     }
 
     private fun udp(c: Socket, inp: InputStream, out: OutputStream) {
@@ -95,10 +95,10 @@ class Socks5Server {
                         u.send(DatagramPacket(resp, resp.size, clientIp, clientPort))
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }.start()
 
-        try { while (inp.read() >= 0) {} } catch (_: Exception) {}   // tunggu TCP kontrol putus
+        try { while (inp.read() >= 0) {} } catch (_: Throwable) {}   // tunggu TCP kontrol putus
         u.close()
     }
 }
