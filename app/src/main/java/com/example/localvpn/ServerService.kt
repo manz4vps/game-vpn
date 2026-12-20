@@ -6,6 +6,8 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -43,6 +45,8 @@ class ServerService : Service() {
 
     private fun runServer(pass: String) {
         val root = Rootfs.ensure(this) { Status.log(this, it) }
+        val killed = killLeftovers()
+        if (killed > 0) { Status.log(this, "[server] bersihin $killed proses sisa dari sesi sebelumnya"); Thread.sleep(800) }
         File(root, "root").mkdirs()
         File(root, "root/start.sh").writeText(assets.open("start.sh").bufferedReader().readText())
         File(root, "etc/resolv.conf").writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
@@ -112,16 +116,42 @@ class ServerService : Service() {
             .setSmallIcon(R.drawable.ic_stat_vpn).setOngoing(true).build()
     }
 
+    /** Bunuh proot/dropbear milik app ini yang masih nyangkut (cuma proses dengan uid yang sama yang kelihatan). */
+    private fun killLeftovers(): Int {
+        var n = 0
+        val me = android.os.Process.myPid()
+        File("/proc").listFiles()?.forEach { d ->
+            val pid = d.name.toIntOrNull() ?: return@forEach
+            if (pid == me) return@forEach
+            val cmd = try { File(d, "cmdline").readText() } catch (_: Throwable) { return@forEach }
+            if (cmd.contains("libproot.so") || cmd.contains("dropbear")) {
+                try { Os.kill(pid, OsConstants.SIGKILL); n++ } catch (_: Throwable) {}
+            }
+        }
+        return n
+    }
+
+    private fun alive(p: Process): Boolean =
+        try { p.exitValue(); false } catch (_: IllegalThreadStateException) { true }
+
     override fun onDestroy() {
         running = false
-        try { proc?.destroy() } catch (_: Throwable) {}
-        try { if (Build.VERSION.SDK_INT >= 26) proc?.destroyForcibly() } catch (_: Throwable) {}
+        val p = proc
         proc = null
         try { gw?.stop() } catch (_: Throwable) {}
         gw = null
         try { wl?.release() } catch (_: Throwable) {}
         try { wifi?.release() } catch (_: Throwable) {}
-        Status.log(this, "[server] berhenti")
+        val ctx = applicationContext
+        // matiin pelan-pelan (SIGTERM) dulu supaya proot sempat bersihin anak prosesnya, lalu sapu sisanya
+        Thread {
+            try { p?.destroy() } catch (_: Throwable) {}
+            var i = 0
+            while (p != null && alive(p) && i < 25) { Thread.sleep(100); i++ }
+            try { if (p != null && alive(p) && Build.VERSION.SDK_INT >= 26) p.destroyForcibly() } catch (_: Throwable) {}
+            val k = killLeftovers()
+            Status.log(ctx, "[server] berhenti" + if (k > 0) " (bersihin $k proses sisa)" else "")
+        }.start()
         super.onDestroy()
     }
 }
