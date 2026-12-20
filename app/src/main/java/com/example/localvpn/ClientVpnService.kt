@@ -29,6 +29,7 @@ class ClientVpnService : VpnService() {
         val mode = intent?.getStringExtra("mode") ?: "direct"
         val pass = intent?.getStringExtra("pass").orEmpty()
         if (ip.isEmpty()) { Status.log(this, "IP kosong"); stopSelf(); return START_NOT_STICKY }
+        try { startForeground(NOTIF_ID, buildNotif(ip, "menghubungkan...")) } catch (_: Throwable) {}
         Thread {
             try { connect(ip, mode, pass) }
             catch (e: Throwable) { Status.log(this, "[client] ERROR: $e"); teardown(); stopSelf() }

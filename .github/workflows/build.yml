@@ -86,8 +86,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk LocalVPN-b${{ github.run_number }}.apk
+          cp app/build/outputs/apk/debug/app-debug.apk LocalVPN.apk
+          echo ${{ github.run_number }} > version.txt
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest LocalVPN-b${{ github.run_number }}.apk \
+          gh release create latest LocalVPN-b${{ github.run_number }}.apk LocalVPN.apk version.txt \
             --title "Build ${{ github.run_number }}" \
             --notes "Build otomatis #${{ github.run_number }}" \
             --target ${{ github.sha }}

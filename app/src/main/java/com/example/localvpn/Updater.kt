@@ -14,11 +14,25 @@ object Updater {
     data class Info(val build: Int, val name: String, val url: String)
 
     fun latest(): Info {
+        // Jalur utama: file biasa di Release (bukan API GitHub, jadi tidak kena batas 60 permintaan/jam)
+        val dl = "https://github.com/${BuildConfig.REPO}/releases/download/latest"
+        try {
+            val v = URL("$dl/version.txt").openConnection() as HttpURLConnection
+            v.setRequestProperty("User-Agent", "LocalVPN-updater")
+            v.connectTimeout = 10000; v.readTimeout = 15000
+            if (v.responseCode == 200) {
+                val n = v.inputStream.bufferedReader().readText().trim().toIntOrNull()
+                if (n != null) return Info(n, "LocalVPN.apk", "$dl/LocalVPN.apk")
+            }
+        } catch (_: Throwable) {}
+        // Cadangan: API GitHub
         val c = URL("https://api.github.com/repos/${BuildConfig.REPO}/releases/tags/latest")
             .openConnection() as HttpURLConnection
         c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("User-Agent", "LocalVPN-updater")
         c.connectTimeout = 10000; c.readTimeout = 15000
+        if (c.responseCode == 403)
+            throw RuntimeException("GitHub membatasi permintaan (403). Tunggu sekitar 1 jam, atau download APK dari halaman Releases di browser")
         if (c.responseCode != 200)
             throw RuntimeException("GitHub balas ${c.responseCode} (repo harus public & release 'latest' harus ada)")
         val json = JSONObject(c.inputStream.bufferedReader().readText())
