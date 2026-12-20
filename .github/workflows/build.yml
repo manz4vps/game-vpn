@@ -27,12 +27,20 @@ jobs:
           git clone --recursive --depth 1 https://github.com/heiher/hev-socks5-tunnel
           git -C hev-socks5-tunnel log -1 --format='hev versi: %h %ad %s'
           echo 'include $(call all-subdir-makefiles)' > Android.mk
+          echo '== PKGNAME/CLSNAME di build files =='
+          grep -rn "PKGNAME\|CLSNAME" hev-socks5-tunnel --include=*.mk --include=Makefile* | head -20 || true
+          # paksa nama kelas JNI = hev.htproxy.TProxyService
+          sed -i -E 's#-DPKGNAME=[^ ]+#-DPKGNAME=hev/htproxy#g; s#-DCLSNAME=[^ ]+#-DCLSNAME=TProxyService#g' hev-socks5-tunnel/Android.mk || true
+          echo 'APP_CFLAGS += -DPKGNAME=hev/htproxy -DCLSNAME=TProxyService' > Application.mk
           cd ..
           $ANDROID_NDK_HOME/ndk-build APP_ABI="arm64-v8a armeabi-v7a" APP_PLATFORM=android-24
           for abi in arm64-v8a armeabi-v7a; do
             mkdir -p $GITHUB_WORKSPACE/app/src/main/jniLibs/$abi
             cp libs/$abi/libhev-socks5-tunnel.so $GITHUB_WORKSPACE/app/src/main/jniLibs/$abi/
           done
+
+      - name: Generate kelas JNI dari sumber hev
+        run: python3 ci/gen_jni.py /tmp/ndkproj/jni/hev-socks5-tunnel app/src/main/java/hev/htproxy/TProxyService.java
 
       - name: Cek JNI library hev
         run: |

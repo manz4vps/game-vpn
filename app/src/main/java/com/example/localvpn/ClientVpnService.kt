@@ -93,7 +93,20 @@ class ClientVpnService : VpnService() {
         File(filesDir, "hev.marker").writeText(System.currentTimeMillis().toString())
         Status.log(this, "[hev] load library ... (kalau berhenti di sini = crash saat load)")
         try { System.loadLibrary("hev-socks5-tunnel"); Status.log(this, "[hev] library ke-load OK") }
-        catch (e: Throwable) { Status.log(this, "[hev] load library GAGAL: $e"); throw e }
+        catch (e: Throwable) {
+            Status.log(this, "[hev] load library GAGAL: $e")
+            try {
+                val m = TProxyService::class.java.declaredMethods.joinToString { x ->
+                    x.name + x.parameterTypes.joinToString(prefix = "(", postfix = ")") { it.simpleName } + x.returnType.simpleName
+                }
+                Status.log(this, "[hev] method Java kita: $m")
+                val pr = ProcessBuilder("logcat", "-d", "-t", "150", "-v", "brief").redirectErrorStream(true).start()
+                val keep = Regex("register|FindClass|NoSuchMethod|ClassNotFound|hev|JNI_OnLoad|native method", RegexOption.IGNORE_CASE)
+                pr.inputStream.bufferedReader().readLines().filter { keep.containsMatchIn(it) }.takeLast(6)
+                    .forEach { Status.log(this, "[logcat] " + it.take(160)) }
+            } catch (_: Throwable) {}
+            throw e
+        }
         Status.log(this, "[hev] panggil TProxyStartService ...")
         TProxyService.TProxyStartService(cfg.absolutePath, t.fd)
         started = true
